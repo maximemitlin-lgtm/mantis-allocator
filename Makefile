@@ -2,13 +2,13 @@ CC = gcc
 CFLAGS = -Wall -Wextra -O2 -fPIC
 LDFLAGS = -pthread
 
-# Имя библиотеки
+# Library name
 NAME = mantis
 STATIC_LIB = lib$(NAME).a
 SHARED_LIB = lib$(NAME).so
 TEST_BIN = run_tests
 
-# Исходники
+# Source files
 HEADER = mantis.h
 LIB_SRC = mantis.c
 LIB_OBJ = $(LIB_SRC:.c=.o)
@@ -33,7 +33,7 @@ debug: CFLAGS = -Wall -Wextra -g -O0 -fPIC
 debug: clean all
 	$(CC) $(CFLAGS) $(TEST_SRC) -L. -Wl,-rpath,. -l$(NAME) $(LDFLAGS) -o $(TEST_BIN)
 
-# Установка библиотеки в систему (/usr/local/lib и /usr/local/include)
+# Install the library system-wide (/usr/local/lib and /usr/local/include)
 install: all
 	install -d /usr/local/include /usr/local/lib
 	install -m 644 $(HEADER) /usr/local/include/
