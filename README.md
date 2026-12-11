@@ -35,7 +35,7 @@ Mantis is a lightweight, 16-byte aligned custom memory allocator written in C, b
 ## Current Features (Stage 1)
 
 - **16-byte memory alignment** guaranteed for all returned pointers.
-- **Compact 4-byte `BlockHeader`** design with size-class bucketing (`FreeList` for free blocks and `OccList` for large allocations, i.e. blocks above 128 KiB). The header is followed by 12 bytes of padding so that user data stays 16-byte aligned, which makes the effective per-block overhead **16 bytes**.
+- **Compact 4-byte `BlockHeader`** design with size-class bucketing (`FreeList` for free blocks and `OccList` for large allocations, i.e. blocks above 128 KiB). The header occupies the last 4 bytes of a 16-byte slot, so user data always starts on a 16-byte boundary. The 12 bytes between the end of the data and the next header are usable, so a block of `n` units holds `16·n + 12` bytes. Block sizes therefore step through 28, 44, 60, 76, … usable bytes, and the **minimum block occupies 32 bytes** (28 usable).
 - **Immediate block coalescing** — adjacent free blocks are merged on `mantfree` to prevent heap fragmentation.
 - **Fixed 200 MiB arena** reserved with a single `mmap` call; no dynamic growth yet (see Stage 2).
 - **Zero external dependencies** beyond standard POSIX/Linux system calls (`mmap`). The library is linked with `-pthread` in preparation for thread safety, but does not use any threading primitives yet.
@@ -191,7 +191,7 @@ xychart-beta
 
 To verify block reuse and coalescing, the entire arena is filled to capacity, every 2nd (or 4th) block is freed, an oversized allocation is checked to ensure it returns `NULL` while holes remain isolated, and 20 full reuse cycles are executed before freeing everything.
 
-> **Note:** *Data Volume* counts only the user payload. Every block also carries 16 bytes of metadata (4-byte header + 12 bytes of alignment padding), which is why 16 B blocks fill the 200 MiB arena with only 100 MiB of data.
+> **Note:** *Data Volume* counts only the requested payload. Each block occupies the rounded-up size plus a 16-byte slot for the header, so a 16 B request occupies 32 B and a 64 B request occupies 80 B. This is why 16 B blocks fill the 200 MiB arena with only 100 MiB of data.
 
 | Block Size | Pattern | Total Blocks | Data Volume | Freed / Reused | Free Latency | Alloc Latency | Coalescing Check |
 |---:|---|---:|---:|---:|---:|---:|---|
@@ -250,9 +250,9 @@ Even when neighbors are occupied (even blocks), reading and verifying neighbor m
 
 **Planned fix:** standard-conforming `NULL` handling, `size_t` sizes, and the missing API functions before `LD_PRELOAD` support is added.
 
-### 5. Metadata overhead of 16 bytes per block
+### 5. Block granularity and minimum block size
 
-**Root cause:** the block header is only 4 bytes, but it is followed by 12 bytes of padding to keep returned pointers 16-byte aligned. For small blocks this matters: a 16 B allocation consumes 32 B of the arena.
+**Root cause:** the header itself is only 4 bytes, but blocks are allocated in 16-byte steps with usable sizes of 28, 44, 60, … bytes, and the smallest block is 32 bytes (28 usable). Every request from 1 to 28 bytes therefore occupies 32 B of the arena, and requests that are an exact multiple of 16 (16, 64, 1024, …) occupy 16 B more than requested.
 
 **Planned fix:** pool allocators for fixed-size small objects (see the Roadmap), which do not need a per-object header.
 
@@ -276,7 +276,7 @@ Even when neighbors are occupied (even blocks), reading and verifying neighbor m
 | 2 | No thread safety | Single-threaded use only | Global lock, then thread-local arenas and lock-free fast paths | 3 |
 | 3 | Fixed arena capacity | `NULL` when the arena is full | Multi-arena chaining + `mmap` for large blocks | 2 |
 | 4 | Incomplete POSIX API | No drop-in replacement yet | `calloc`, `realloc`, `aligned_alloc`, `LD_PRELOAD`, standard `free(NULL)` | — |
-| 5 | 16 B metadata per block | Up to 50% overhead for 16 B blocks | Pool allocators for small fixed-size objects | — |
+| 5 | 32 B minimum block, 16 B steps | Tiny requests occupy 32 B; 16 B requests use 50% of their block | Pool allocators for small fixed-size objects | — |
 | 6 | Fixed free-list table (256 slots) | Not verified yet — results will be shown later | Stress test, then table growth if needed | — |
 | 7 | Large blocks not benchmarked | No numbers for allocations above 128 KiB | Large-block benchmarks and tests | 2 |
 
